@@ -1,0 +1,229 @@
+{
+  "$schema": "https://raw.githubusercontent.com/prylutskyy/mdp-source-spec/main/schemas/mdp-source-v2.schema.json",
+  "schemaVersion": 2,
+  "id": "hdrezka",
+  "name": "HDRezka",
+  "version": "2.0.0",
+  "lang": "uk",
+  "origins": [
+    "https://hdrzk.org",
+    "https://hdrezka.ag",
+    "https://rezka.ag"
+  ],
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept-Language": "uk-UA,uk;q=0.9,en-US;q=0.8"
+  },
+  "operations": {
+    "search": {
+      "request": {
+        "method": "GET",
+        "endpoint": "/search/",
+        "query": {
+          "do": "search",
+          "subaction": "search",
+          "q": "{{query}}",
+          "page": "{{page}}"
+        }
+      },
+      "response": {
+        "format": "html",
+        "expect": {
+          "status": [200],
+          "cssExists": ".b-content, .b-search, .b-content__inline_items"
+        },
+        "items": {
+          "selector": ["div.b-content__inline_item", ".b-content__inline_items > div"],
+          "map": {
+            "id": [
+              { "css": ":self", "get": "attr:data-id" },
+              { "css": ".b-content__inline_item-link a", "get": "attr:href", "regex": "/(\\d+)-" }
+            ],
+            "url": {
+              "css": ".b-content__inline_item-link a",
+              "get": "attr:href",
+              "transforms": [{ "op": "resolveUrl" }]
+            },
+            "title": [
+              { "css": ".b-content__inline_item-link a", "get": "text" },
+              { "css": "img", "get": "attr:alt" }
+            ],
+            "poster": {
+              "css": "img",
+              "get": ["attr:data-src", "attr:src"],
+              "transforms": [{ "op": "resolveUrl" }]
+            },
+            "meta": {
+              "css": ".b-content__inline_item-link div",
+              "get": "text"
+            }
+          }
+        }
+      }
+    },
+    "details": {
+      "request": {
+        "method": "GET",
+        "endpoint": "{{item.url}}"
+      },
+      "response": {
+        "format": "html",
+        "expect": {
+          "status": [200],
+          "cssExists": ".b-post__title, h1[itemprop=name]"
+        },
+        "map": {
+          "id": [
+            { "css": "[data-news_id]", "get": "attr:data-news_id" },
+            { "regex": "(?:initCDNMoviesEvents|initCDNSeriesEvents)\\s*\\(\\s*(\\d+)" }
+          ],
+          "title": [
+            { "css": "h1[itemprop=name]", "get": "text" },
+            { "css": ".b-post__title", "get": "text" },
+            { "css": "meta[property='og:title']", "get": "attr:content" }
+          ],
+          "originalTitle": [
+            { "css": "[itemprop=alternativeHeadline]", "get": "text" },
+            { "css": ".b-post__origtitle", "get": "text" }
+          ],
+          "description": [
+            { "css": ".b-post__description_text", "get": "text" },
+            { "css": "meta[property='og:description']", "get": "attr:content" }
+          ],
+          "poster": [
+            { "css": "meta[property='og:image']", "get": "attr:content", "transforms": [{ "op": "resolveUrl" }] },
+            { "css": ".b-sidecover img", "get": ["attr:data-src", "attr:src"], "transforms": [{ "op": "resolveUrl" }] }
+          ],
+          "imdbId": {
+            "css": "a[href*='imdb.com/title/tt']",
+            "get": "attr:href",
+            "regex": "/title/(tt\\d+)"
+          },
+          "isSeries": {
+            "regexExists": "initCDNSeriesEvents"
+          },
+          "defaultVoiceId": {
+            "regex": "initCDNSeriesEvents\\s*\\(\\s*\\d+\\s*,\\s*(\\d+)"
+          }
+        },
+        "voices": {
+          "selector": ".b-translator__item",
+          "map": {
+            "id": { "css": ":self", "get": "attr:data-translator_id" },
+            "name": [
+              { "css": ":self", "get": ["text", "attr:title"] }
+            ],
+            "is_camrip": { "css": ":self", "get": "attr:data-camrip" },
+            "is_ads": { "css": ":self", "get": "attr:data-ads" },
+            "is_director": { "css": ":self", "get": "attr:data-director" }
+          }
+        },
+        "episodes": {
+          "selector": "li.b-simple_episode__item",
+          "map": {
+            "season": { "css": ":self", "get": "attr:data-season_id" },
+            "episode": { "css": ":self", "get": "attr:data-episode_id" },
+            "preview": { "css": "img", "get": ["attr:data-src", "attr:src"], "transforms": [{ "op": "resolveUrl" }] }
+          }
+        }
+      }
+    },
+    "episodes": {
+      "request": {
+        "method": "POST",
+        "endpoint": "/ajax/get_cdn_series/",
+        "query": {
+          "t": "{{timestampMs}}"
+        },
+        "headers": {
+          "X-Requested-With": "XMLHttpRequest",
+          "Referer": "{{item.url}}"
+        },
+        "form": {
+          "id": "{{item.id}}",
+          "translator_id": "{{voice.id}}",
+          "action": "get_episodes"
+        }
+      },
+      "response": {
+        "format": "json",
+        "expect": {
+          "status": [200],
+          "jsonPath": "$.success",
+          "equals": true
+        },
+        "items": {
+          "fromJsonPath": "$.episodes",
+          "parseAs": "html",
+          "selector": "li.b-simple_episode__item",
+          "map": {
+            "season": { "css": ":self", "get": "attr:data-season_id" },
+            "episode": { "css": ":self", "get": "attr:data-episode_id" },
+            "preview": { "css": "img", "get": ["attr:data-src", "attr:src"], "transforms": [{ "op": "resolveUrl" }] }
+          }
+        }
+      }
+    },
+    "playback": {
+      "request": {
+        "method": "POST",
+        "endpoint": "/ajax/get_cdn_series/",
+        "query": {
+          "t": "{{timestampMs}}"
+        },
+        "headers": {
+          "X-Requested-With": "XMLHttpRequest",
+          "Referer": "{{item.url}}"
+        },
+        "form": {
+          "id": "{{item.id}}",
+          "translator_id": "{{voice.id}}",
+          "season": "{{episode.season}}",
+          "episode": "{{episode.number}}",
+          "is_camrip": "{{voice.flags.is_camrip}}",
+          "is_ads": "{{voice.flags.is_ads}}",
+          "is_director": "{{voice.flags.is_director}}",
+          "action": "{{item.isSeries ? 'get_stream' : 'get_movie'}}"
+        }
+      },
+      "response": {
+        "format": "json",
+        "expect": {
+          "status": [200],
+          "jsonPath": "$.success",
+          "equals": true
+        },
+        "streams": [
+          {
+            "mode": "labeledList",
+            "source": {
+              "jsonPath": "$.url",
+              "transforms": [
+                { "op": "stripPrefix", "value": "#h" },
+                { "op": "replaceRegex", "pattern": "//_//.{16}", "replacement": "" },
+                { "op": "base64Decode" }
+              ]
+            },
+            "delimiter": " or ",
+            "prefer": "last_https"
+          },
+          {
+            "mode": "regex",
+            "source": { "jsonPath": "$.url" }
+          }
+        ],
+        "subtitles": {
+          "mode": "labeledList",
+          "source": { "jsonPath": "$.subtitle" }
+        },
+        "playbackHeaders": {
+          "Referer": "{{origin}}/"
+        }
+      }
+    }
+  },
+  "selfTest": {
+    "query": "The Matrix",
+    "minResults": 1
+  }
+}
